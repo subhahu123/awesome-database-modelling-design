@@ -89,3 +89,50 @@ CREATE INDEX idx_payments_order_status ON payments(order_id, status);
 - Keep **price snapshot** in `order_items.unit_price_cents` to preserve historical correctness.
 - Treat inventory as **reservation workflow** instead of direct decrement.
 - Use `idempotency_key` for payment retries.
+
+## 5) Concurrency interview exercise: prevent inventory overselling
+
+Consider two checkout requests trying to reserve the final unit of a product. A common implementation reads the inventory count, checks whether it is positive, then decrements it. Both requests can read the same count before either updates it, so the check is not sufficient.
+
+### Database invariant
+
+Introduce a stock balance per variant. For simplicity, this example tracks units available for new reservations rather than the physical on-hand count.
+
+```sql
+CREATE TABLE inventory_balance (
+  variant_id BIGINT PRIMARY KEY REFERENCES product_variants(variant_id),
+  available_quantity INT NOT NULL CHECK (available_quantity >= 0)
+);
+```
+
+Use a conditional update inside the same transaction that creates the reservation:
+
+```sql
+BEGIN;
+
+UPDATE inventory_balance
+SET available_quantity = available_quantity - :quantity
+WHERE variant_id = :variant_id
+  AND available_quantity >= :quantity;
+
+-- Application checks that exactly one row was affected.
+-- If zero rows were affected, roll back and report insufficient inventory.
+-- Otherwise insert the reservation before committing.
+INSERT INTO inventory_reservations
+  (reservation_id, variant_id, order_id, quantity, status, expires_at)
+VALUES
+  (:reservation_id, :variant_id, :order_id, :quantity, 'RESERVED', :expires_at);
+
+COMMIT;
+```
+
+This is application-controlled transaction pseudocode: bind parameters through your database driver, validate that the requested quantity is positive, execute the insert only if the update affected one row, and roll back on any error. Concurrent updates to the same database row are serialized by the database. Handle serialization or deadlock errors according to the database's retry strategy.
+
+### Follow-up questions
+
+- How would you release an expired reservation exactly once? Consider a conditional state transition from `RESERVED` to `RELEASED` and stock restoration in the same transaction.
+- How would you prevent duplicate reservations if a client retries after losing the response? Consider a unique idempotency key.
+- How would you reserve multiple SKUs atomically? Consider consistent lock ordering and all-or-nothing rollback.
+- How would you test two transactions against a stock balance of one? Start both requests together and assert that exactly one reservation succeeds.
+
+For an in-memory implementation of the same race condition, try the [LLDCoding inventory reservation exercise](https://www.lldcoding.com/problems/inventory-reservation-race). Compare application synchronization with database-enforced correctness.
