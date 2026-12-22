@@ -15,6 +15,7 @@ A curated collection of practical database modelling references, schema patterns
 - [Real-world schema case studies](#real-world-schema-case-studies)
 - [Practice prompts](#practice-prompts)
 - [Design checklist](#design-checklist)
+- [Companion articles and exercises](#companion-articles-and-exercises)
 - [Contributing](#contributing)
 
 ---
@@ -189,6 +190,17 @@ Use this before freezing schema v1:
 - [ ] Backfill and rollback plan documented for every major migration.
 
 ---
+
+## Companion articles and exercises
+
+These LLDCoding articles complement the schema examples with requirements and implementation trade-offs:
+
+- [Modelling nested Reddit-style comments](https://www.lldcoding.com/blog/designing-a-scalable-database-schema-for-reddit-like-comments-part-1) — compare hierarchical representation and retrieval strategies.
+- [Version control database modelling](https://www.lldcoding.com/blog/design-version-control-github-database-modelling-part-1) — reason about repositories, branches, commits and permissions.
+- [Google Calendar database model](https://www.lldcoding.com/blog/design-google-calendar-database-model) — explore events and recurrence.
+- [Inventory reservation race](https://www.lldcoding.com/problems/inventory-reservation-race) — practice making a reservation correct under concurrent requests; compare application locking with database transaction boundaries.
+
+[Explore more LLDCoding practice problems](https://www.lldcoding.com/problems) (free and premium exercises). LLDCoding is maintained by this repository's owner.
 
 ## Contributing
 
