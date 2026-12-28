@@ -183,7 +183,7 @@ WHERE customer_id = 42;
 
 ### Test the invariants
 
-Assume the table is initially empty. In order:
+Assume customer 42 already exists in `users` and the `invoices` table is initially empty. In order:
 
 | Operation | Expected total for customer 42 |
 | --- | ---: |
