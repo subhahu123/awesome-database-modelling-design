@@ -149,3 +149,55 @@ CREATE INDEX idx_audit_entity_time
 - Prefer append-only history tables for reversible debugging and replay.
 - Use online/backward-compatible migrations (`ADD COLUMN`, dual-write, then cleanup).
 - Partition by tenant/time when volume grows.
+
+
+---
+
+## 7) Interview exercise: maintaining invoice totals correctly
+
+Consider a simplified invoice table for a single currency. Draft invoice amounts may change, and the same invoice ID may arrive again when a request is retried. An invoice ID must represent only one current row; otherwise customer totals can be double-counted.
+
+### A focused PostgreSQL model
+
+```sql
+CREATE TABLE invoices (
+  invoice_id BIGINT PRIMARY KEY,
+  customer_id BIGINT NOT NULL REFERENCES users(user_id),
+  amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0)
+);
+
+CREATE INDEX idx_invoices_customer ON invoices(customer_id);
+
+-- Insert an invoice or replace its current draft amount.
+INSERT INTO invoices (invoice_id, customer_id, amount_cents)
+VALUES (101, 42, 1200)
+ON CONFLICT (invoice_id) DO UPDATE
+SET customer_id = EXCLUDED.customer_id,
+    amount_cents = EXCLUDED.amount_cents;
+
+-- Compute the current total from the authoritative rows.
+SELECT COALESCE(SUM(amount_cents), 0) AS customer_total_cents
+FROM invoices
+WHERE customer_id = 42;
+```
+
+### Test the invariants
+
+Assume customer 42 already exists in `users` and the `invoices` table is initially empty. In order:
+
+| Operation | Expected total for customer 42 |
+| --- | ---: |
+| Insert invoice 101 for 1,200 cents | 1,200 |
+| Repeat the same insert/upsert | 1,200 |
+| Update invoice 101 to 900 cents | 900 |
+| Insert invoice 102 for 350 cents | 1,250 |
+| Remove invoice 101 | 350 |
+
+### Discuss the design trade-offs
+
+- A unique primary key protects against duplicate invoice rows. An upsert is atomic at the row level, but if ordering matters, add a version or timestamp policy so a stale retry cannot overwrite a newer value.
+- A query-time sum is straightforward and avoids keeping a second aggregate in sync. If very high read volume justifies a stored total, adjust it transactionally using the difference between the old and new values, including both customer totals if an invoice changes ownership.
+- A consistent snapshot matters if the total is read alongside other billing state. Choose the database transaction isolation level appropriate for that read.
+- Real billing systems often prohibit editing finalized invoices; corrections may instead be credit notes or immutable ledger entries. This exercise concerns editable draft invoices, not accounting policy.
+
+**Hands-on follow-up:** implement the invoice operations in code before adding a database. See [Invoice Table Module on LLDCoding](https://www.lldcoding.com/problems/r2-pattern-table-module) for an interactive practice exercise. LLDCoding is maintained by this repository's owner.
